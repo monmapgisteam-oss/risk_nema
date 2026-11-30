@@ -17,6 +17,8 @@ export type EditField = {
 export type LayerSchema = {
   oid: string;
   geometryType: string;
+  /** Spatial reference of the layer's geometry (wkid). */
+  wkid: number;
   /** Fields shown in the edit form (system, key, place and technical fields left out). */
   fields: EditField[];
   /** Every field name, for queries and the table. */
@@ -112,6 +114,10 @@ export function loadSchema(url: string, token: string) {
         system: [...system] as string[],
         oid: d.objectIdField ?? "fid",
         geometryType: d.geometryType ?? "",
+        wkid:
+          d.extent?.spatialReference?.latestWkid ??
+          d.extent?.spatialReference?.wkid ??
+          4326,
         all,
         fields: all.filter(
           (f) =>
@@ -198,15 +204,39 @@ function check(results: EditResult[] | undefined) {
   return r.objectId;
 }
 
-/** Save changed attributes of one object (its object id included). */
+type PointGeometry = { x: number; y: number; spatialReference: { wkid: number } };
+
+/** A WGS84 location as a point in the layer's spatial reference. */
+export function pointGeometry(p: { lon: number; lat: number }, wkid: number): PointGeometry {
+  if (wkid === 3857 || wkid === 102100) {
+    const R = 6378137;
+    const lat = Math.max(-85.05112878, Math.min(85.05112878, p.lat));
+    return {
+      x: (R * p.lon * Math.PI) / 180,
+      y: R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
+      spatialReference: { wkid: 102100 },
+    };
+  }
+  // Other references: sent in WGS84 for the server to project.
+  return { x: p.lon, y: p.lat, spatialReference: { wkid: 4326 } };
+}
+
+/**
+ * Save changed attributes of one object (its object id included) and, for
+ * a point moved on the map, its new location.
+ */
 export async function updateFeature(
   url: string,
   token: string,
-  f: { attributes: Record<string, unknown> },
+  f: { attributes: Record<string, unknown>; geometry?: PointGeometry },
 ) {
   const d = await call(
     `${url}/applyEdits`,
-    { updates: JSON.stringify([{ attributes: f.attributes }]) },
+    {
+      updates: JSON.stringify([
+        f.geometry ? { attributes: f.attributes, geometry: f.geometry } : { attributes: f.attributes },
+      ]),
+    },
     token,
   );
   return check(d.updateResults);
@@ -234,6 +264,7 @@ export async function copyFeature(
   schema: LayerSchema,
   oid: number,
   changes: Record<string, unknown>,
+  geometry?: PointGeometry,
 ) {
   const d = await call(
     `${url}/query`,
@@ -249,7 +280,7 @@ export async function copyFeature(
   Object.assign(attributes, changes);
   const r = await call(
     `${url}/applyEdits`,
-    { adds: JSON.stringify([{ attributes, geometry: f.geometry }]) },
+    { adds: JSON.stringify([{ attributes, geometry: geometry ?? f.geometry }]) },
     token,
   );
   return check(r.addResults);

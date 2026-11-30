@@ -19,6 +19,7 @@ import {
   isNumeric,
   loadFeature,
   loadSchema,
+  pointGeometry,
   updateFeature,
   type EditField,
   type LayerSchema,
@@ -35,6 +36,14 @@ import {
   sectionOrder,
 } from "@/lib/classFields";
 import { isFormHidden } from "@/lib/fieldLabels";
+import {
+  cancelMapPick,
+  clearMapPick,
+  startMapPick,
+  useMapPick,
+  type LonLat,
+} from "@/lib/mapPick";
+import { overlayLegendSvg } from "@/lib/mapSymbols";
 import Icon from "./Icon";
 import styles from "./EditPanel.module.css";
 
@@ -177,6 +186,12 @@ function FeatureForm({
   const [draftYear, setDraftYear] = useState<number | null>(null);
   const [addedYears, setAddedYears] = useState<number[]>([]);
   const [newYear, setNewYear] = useState<string | null>(null);
+  // Saved location of a point object, and a new one picked on the map.
+  const [point, setPoint] = useState<LonLat | null>(null);
+  const pick = useMapPick();
+  const moved = pick.point;
+  // A picked location belongs to this form only.
+  useEffect(() => clearMapPick, []);
 
   useEffect(() => {
     const token = currentToken();
@@ -192,6 +207,7 @@ function FeatureForm({
         const start: Values = {};
         for (const fl of s.all) start[fl.name] = toText(fl, f.attributes[fl.name]);
         setSchema(s);
+        setPoint(f.point ?? null);
         setValues(start);
         setInitial(start);
       } catch (e) {
@@ -326,6 +342,7 @@ function FeatureForm({
         const f = byName.get(name);
         if (f && text !== initial[name]) attributes[name] = fromText(f, text ?? "");
       }
+      const geometry = moved ? pointGeometry(moved, schema.wkid) : undefined;
       setBusy(true);
       if (draftYear != null) {
         // New row of draftYear: this object's data with the form's values.
@@ -333,13 +350,17 @@ function FeatureForm({
         const oid = await copyFeature(url, token, schema, target.oid, {
           ...attributes,
           [YEAR_FIELD]: draftYear,
-        });
+        }, geometry);
         onSaved();
         onYear(draftYear);
         if (oid != null) onTarget({ oid });
         return;
       }
-      await updateFeature(url, token, { attributes });
+      await updateFeature(url, token, { attributes, geometry });
+      if (moved) {
+        setPoint(moved);
+        clearMapPick();
+      }
       setInitial(values);
       setSaved(true);
       onSaved();
@@ -362,7 +383,11 @@ function FeatureForm({
   if (!schema) return <p className={styles.empty}>Ачаалж байна…</p>;
 
   const dirty =
-    draftYear != null || Object.keys(values).some((k) => values[k] !== initial[k]);
+    draftYear != null ||
+    moved != null ||
+    Object.keys(values).some((k) => values[k] !== initial[k]);
+  const isPoint = schema.geometryType === "esriGeometryPoint";
+  const shownPoint = moved ?? point;
 
   return (
     <form
@@ -373,10 +398,18 @@ function FeatureForm({
       }}
     >
       <div className={styles.titleRow}>
-        <span className={styles.kicker}>
-          {overlayLabel(layer)} · #{target.oid}
+        {/* Same symbol as the layer on the map. */}
+        <span className={styles.titleIcon}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={overlayLegendSvg(layer)} alt="" width={26} height={26} />
         </span>
-        <h3>{title}</h3>
+        <div className={styles.titleText}>
+          <h3 title={title}>{title}</h3>
+          <span className={styles.titleMeta}>
+            <span>{overlayLabel(layer)}</span>
+            <span>#{target.oid}</span>
+          </span>
+        </div>
       </div>
 
       <div className={styles.body}>
@@ -384,52 +417,63 @@ function FeatureForm({
 
         {/* Year tabs: each year is its own row of the object. */}
         {hasYearField ? (
-          <div className={styles.years} role="group" aria-label="Он">
-            <span>Он</span>
-            <select
-              className={styles.yearSelect}
-              value={shownYear}
-              disabled={copying || busy}
-              onChange={(e) => void pickYear(Number(e.target.value))}
-            >
-              {yearTabs.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-            {newYear == null ? (
-              <button
-                type="button"
-                className={styles.addYear}
-                onClick={() => setNewYear("")}
+          <fieldset className={styles.location}>
+            <legend>
+              <Icon name="calendar" size={13} />
+              Он
+            </legend>
+            <div className={styles.yearRow}>
+              <select
+                className={styles.yearSelect}
+                aria-label="Он"
+                value={shownYear}
+                disabled={copying || busy}
+                onChange={(e) => void pickYear(Number(e.target.value))}
               >
-                <Icon name="plus" size={13} />
-                Он нэмэх
-              </button>
-            ) : (
-              <span className={styles.newYear}>
-                <input
-                  autoFocus
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="Он"
-                  value={newYear}
-                  onChange={(e) => setNewYear(e.target.value.replace(/\D/g, ""))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setNewYear(null);
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addYear();
-                    }
-                  }}
-                />
-                <button type="button" onClick={addYear} disabled={newYear.length !== 4}>
-                  Нэмэх
+                {yearTabs.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+              {newYear == null ? (
+                <button
+                  type="button"
+                  className={styles.placePoint}
+                  onClick={() => setNewYear("")}
+                >
+                  <Icon name="plus" size={14} />
+                  Он нэмэх
                 </button>
-              </span>
-            )}
-          </div>
+              ) : (
+                <span className={styles.newYear}>
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="Он"
+                    value={newYear}
+                    onChange={(e) => setNewYear(e.target.value.replace(/\D/g, ""))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setNewYear(null);
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addYear();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.placePoint}
+                    onClick={addYear}
+                    disabled={newYear.length !== 4}
+                  >
+                    Нэмэх
+                  </button>
+                </span>
+              )}
+            </div>
+          </fieldset>
         ) : (
           <p className={styles.note}>Давхаргад «on_» (он) талбар нэмэгдээгүй байна.</p>
         )}
@@ -439,29 +483,58 @@ function FeatureForm({
           </p>
         )}
 
-        {sections.map(({ id, fields }) => (
-          <details
-            key={id || "general"}
-            className={styles.section}
-            open={id === "" || id === hazard}
-          >
-            <summary>
-              {sectionLabel(id)}
-              <span>{fields.length}</span>
-            </summary>
+        {isPoint && (
+          <fieldset className={styles.location}>
+            <legend>
+              <Icon name="crosshair" size={13} />
+              Байршил
+            </legend>
             <div className={styles.grid}>
-              {fields.map((f) => (
-                <FieldInput
-                  key={f.name}
-                  field={f}
-                  value={values[f.name] ?? ""}
-                  initial={initial[f.name] ?? ""}
-                  derived={isDerived(f.name)}
-                  onChange={(text) => change(f, text)}
-                />
-              ))}
+              <label>
+                <span>Уртраг</span>
+                <input readOnly value={shownPoint ? shownPoint.lon.toFixed(6) : ""} data-moved={moved ? "" : undefined} />
+              </label>
+              <label>
+                <span>Өргөрөг</span>
+                <input readOnly value={shownPoint ? shownPoint.lat.toFixed(6) : ""} data-moved={moved ? "" : undefined} />
+              </label>
             </div>
-          </details>
+            <button
+              type="button"
+              className={styles.placePoint}
+              aria-pressed={pick.active}
+              onClick={pick.active ? cancelMapPick : startMapPick}
+            >
+              <Icon name="crosshair" size={14} />
+              {pick.active ? "Газрын зураг дээр товшино уу…" : "Зураг дээр товшиж цэг тавина"}
+            </button>
+            {moved && !pick.active && (
+              <button type="button" className={styles.linkButton} onClick={clearMapPick}>
+                Байршлыг буцаах
+              </button>
+            )}
+          </fieldset>
+        )}
+
+        {sections.map(({ id, fields }) => (
+          <details key={id || "general"} className={styles.section} open={id === "" || id === hazard}>
+              <summary>
+                {sectionLabel(id)}
+                <span>{fields.length}</span>
+              </summary>
+              <div className={styles.grid}>
+                {fields.map((f) => (
+                  <FieldInput
+                    key={f.name}
+                    field={f}
+                    value={values[f.name] ?? ""}
+                    initial={initial[f.name] ?? ""}
+                    derived={isDerived(f.name)}
+                    onChange={(text) => change(f, text)}
+                  />
+                ))}
+              </div>
+            </details>
         ))}
       </div>
 

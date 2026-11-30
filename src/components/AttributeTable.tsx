@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   andWhere,
   overlayLabel,
@@ -37,6 +37,14 @@ type Props = {
 const LIMIT = 500;
 const MIN_H = 120;
 const HEIGHT_KEY = "risknema.tableHeight";
+const HIDDEN_KEY = "risknema.tableHidden";
+const COLS_KEY = "risknema.tableCols";
+/** Coordinate columns of point layers (not attribute fields). */
+const LON = "__lon";
+const LAT = "__lat";
+/** Technical columns hidden until the user shows them (Багана). */
+const DEFAULT_HIDDEN =
+  /^(globalid|created_user|created_date|last_edited_user|last_edited_date|creator|creationdate|editor|editdate)$/i;
 
 type Result = {
   key: string;
@@ -78,6 +86,60 @@ export default function AttributeTable({
       return 260;
     }
   });
+  // Folded down to its header (remembered in this browser).
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return window.localStorage.getItem(HIDDEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleHidden = () => {
+    const next = !hidden;
+    setHidden(next);
+    try {
+      window.localStorage.setItem(HIDDEN_KEY, next ? "1" : "0");
+    } catch {
+      // Not remembered; it stays as chosen for this page.
+    }
+  };
+  // Columns the user hid, per layer (remembered in this browser).
+  const colsKey = `${COLS_KEY}:${url}`;
+  const [colPrefs, setColPrefs] = useState<Record<string, string[]>>({});
+  /** The user's own choice, or null to use the default (DEFAULT_HIDDEN). */
+  const storedCols = useMemo(() => {
+    if (colPrefs[colsKey]) return colPrefs[colsKey];
+    try {
+      const raw = window.localStorage.getItem(colsKey);
+      return raw ? (JSON.parse(raw) as string[]) : null;
+    } catch {
+      return null;
+    }
+  }, [colPrefs, colsKey]);
+  const setHiddenCols = (next: Set<string>) => {
+    const list = [...next];
+    setColPrefs((p) => ({ ...p, [colsKey]: list }));
+    try {
+      window.localStorage.setItem(colsKey, JSON.stringify(list));
+    } catch {
+      // Not remembered; the choice holds for this page.
+    }
+  };
+  const [colsOpen, setColsOpen] = useState(false);
+  const colsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!colsOpen) return;
+    const close = (e: PointerEvent) => {
+      if (!colsRef.current?.contains(e.target as Node)) setColsOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setColsOpen(false);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [colsOpen]);
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startY = e.clientY;
@@ -145,24 +207,48 @@ export default function AttributeTable({
   }, [ready, query]);
 
   const isPoint = layer.geometry === "point";
-  const columns = schema?.all ?? [];
+  const allColumns = schema?.all ?? [];
+  const hiddenCols = new Set(
+    storedCols ?? allColumns.filter((c) => DEFAULT_HIDDEN.test(c.name)).map((c) => c.name),
+  );
+  const toggleCol = (name: string) => {
+    const next = new Set(hiddenCols);
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    setHiddenCols(next);
+  };
+  const columns = allColumns.filter((c) => !hiddenCols.has(c.name));
+  const showLon = isPoint && !hiddenCols.has(LON);
+  const showLat = isPoint && !hiddenCols.has(LAT);
+  const choices = [
+    ...(isPoint
+      ? [
+          { name: LON, alias: "Уртраг" },
+          { name: LAT, alias: "Өргөрөг" },
+        ]
+      : []),
+    ...allColumns.map((c) => ({ name: c.name, alias: c.alias })),
+  ];
+  const shownCount = choices.filter((c) => !hiddenCols.has(c.name)).length;
 
   return (
     <section
       className={styles.table}
       aria-label="Бүртгэлийн хүснэгт"
-      style={{ height }}
+      style={{ height: hidden ? "auto" : height }}
     >
-      <div
-        className={styles.resizer}
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Хүснэгтийн өндөр"
-        title="Чирж өндрийг өөрчилнө"
-        onPointerDown={startResize}
-        onDoubleClick={() => setHeight(260)}
-      />
-      <header className={styles.head}>
+      {!hidden && (
+        <div
+          className={styles.resizer}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Хүснэгтийн өндөр"
+          title="Чирж өндрийг өөрчилнө"
+          onPointerDown={startResize}
+          onDoubleClick={() => setHeight(260)}
+        />
+      )}
+      <header className={styles.head} data-hidden={hidden || undefined}>
         <span className={styles.title}>
           Бүртгэлийн хүснэгт
           <small>
@@ -178,8 +264,61 @@ export default function AttributeTable({
             placeholder="Хайх…"
           />
         </label>
+        {!hidden && choices.length > 0 && (
+          <div className={styles.cols} ref={colsRef}>
+            <button
+              type="button"
+              className={styles.colsButton}
+              onClick={() => setColsOpen((o) => !o)}
+              aria-expanded={colsOpen}
+            >
+              Багана
+              <small>
+                {shownCount}/{choices.length}
+              </small>
+            </button>
+            {colsOpen && (
+              <div className={styles.colsMenu}>
+                <div className={styles.colsActions}>
+                  <button type="button" onClick={() => setHiddenCols(new Set())}>
+                    Бүгдийг харуулах
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHiddenCols(new Set(choices.map((c) => c.name)))}
+                  >
+                    Бүгдийг нуух
+                  </button>
+                </div>
+                <ul>
+                  {choices.map((c) => (
+                    <li key={c.name}>
+                      <label title={c.name}>
+                        <input
+                          type="checkbox"
+                          checked={!hiddenCols.has(c.name)}
+                          onChange={() => toggleCol(c.name)}
+                        />
+                        <span>{c.alias}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          className={styles.fold}
+          onClick={toggleHidden}
+          aria-expanded={!hidden}
+          title={hidden ? "Хүснэгтийг нээх" : "Хүснэгтийг нуух"}
+        >
+          <Icon name="chevron" size={14} />
+        </button>
       </header>
-      {!ready ? (
+      {hidden ? null : !ready ? (
         <p className={styles.note}>Ачаалж байна…</p>
       ) : ready.error ? (
         <p className={styles.note}>{ready.error}</p>
@@ -188,12 +327,8 @@ export default function AttributeTable({
           <table>
             <thead>
               <tr>
-                {isPoint && (
-                  <>
-                    <th>Уртраг</th>
-                    <th>Өргөрөг</th>
-                  </>
-                )}
+                {showLon && <th>Уртраг</th>}
+                {showLat && <th>Өргөрөг</th>}
                 {columns.map((c) => (
                   <th key={c.name} title={c.name}>
                     {c.alias}
@@ -210,12 +345,8 @@ export default function AttributeTable({
                     aria-selected={oid === selectedOid}
                     onClick={() => onRow(r, oid)}
                   >
-                    {isPoint && (
-                      <>
-                        <td>{r.point ? r.point.lon.toFixed(6) : ""}</td>
-                        <td>{r.point ? r.point.lat.toFixed(6) : ""}</td>
-                      </>
-                    )}
+                    {showLon && <td>{r.point ? r.point.lon.toFixed(6) : ""}</td>}
+                    {showLat && <td>{r.point ? r.point.lat.toFixed(6) : ""}</td>}
                     {columns.map((c) => (
                       <td key={c.name}>{cell(r.attributes[c.name], isDate(c))}</td>
                     ))}

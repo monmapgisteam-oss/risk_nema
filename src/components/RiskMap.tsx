@@ -63,6 +63,7 @@ import {
   overlayLegendSvg,
   overlayRenderer,
 } from "@/lib/mapSymbols";
+import { mapPickState, setPickedPoint, useMapPick } from "@/lib/mapPick";
 import styles from "./RiskMap.module.css";
 import Icon from "./Icon";
 
@@ -287,6 +288,28 @@ export default function RiskMap({
   const overlayLayers = useRef(new Map<string, OverlayEntry>());
   // Mongolian aimag names, toggled from the map (built on first use).
   const [aimagNames, setAimagNames] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(true);
+  // New location of the edited point (chosen on the map, not saved yet).
+  const pick = useMapPick();
+  const picking = editing && pick.active;
+  useEffect(() => {
+    if (!view) return;
+    const p = editing ? pick.point : null;
+    if (!p) return;
+    const g = new Graphic({
+      geometry: new Point({ longitude: p.lon, latitude: p.lat }),
+      symbol: new SimpleMarkerSymbol({
+        style: "circle",
+        size: 13,
+        color: "#f2a93b",
+        outline: { color: "#ffffff", width: 2.5 },
+      }),
+    });
+    view.graphics.add(g);
+    return () => {
+      view.graphics.remove(g);
+    };
+  }, [view, editing, pick.point]);
   const nameLayer = useMemo(
     () => new GraphicsLayer({ title: "Аймгийн нэр", visible: false }),
     [],
@@ -445,6 +468,13 @@ export default function RiskMap({
       .catch(() => {});
     const click = view.on("click", async (event) => {
       const editing = editingRef.current;
+      // "Зураг дээр товшиж цэг тавина": the click is the object's new place.
+      if (editing && mapPickState().active) {
+        const p = event.mapPoint;
+        if (p?.longitude != null && p.latitude != null)
+          setPickedPoint({ lon: p.longitude, lat: p.latitude });
+        return;
+      }
       const entries = [...overlayLayers.current.values()];
       const hit = await view.hitTest(event, {
         include: [soumLayer, ...entries.map((e) => e.layer)],
@@ -991,6 +1021,7 @@ export default function RiskMap({
       <arcgis-map
         ref={mapRef}
         className={styles.map}
+        data-picking={picking || undefined}
         basemap="satellite"
         center={HOME.center.join(",")}
         zoom={HOME.zoom}
@@ -1032,7 +1063,27 @@ export default function RiskMap({
             {caption.detail && <span>{caption.detail}</span>}
           </div>
         )}
+        {!legendOpen ? (
+          <button
+            type="button"
+            slot="bottom-right"
+            className={styles.legendShow}
+            onClick={() => setLegendOpen(true)}
+          >
+            <Icon name="layers" size={14} />
+            Тайлбар
+          </button>
+        ) : (
         <div slot="bottom-right" className={styles.legend}>
+          <button
+            type="button"
+            className={styles.legendHide}
+            title="Тайлбарыг нуух"
+            aria-label="Тайлбарыг нуух"
+            onClick={() => setLegendOpen(false)}
+          >
+            <Icon name="close" size={12} />
+          </button>
           {hasOverlays && (
             <details className={styles.objectLegend} open>
               <summary>
@@ -1077,6 +1128,7 @@ export default function RiskMap({
           </>
         )}
       </div>
+        )}
     </arcgis-map>
     <div ref={tipRef} className={styles.hoverTip} hidden />
     </>

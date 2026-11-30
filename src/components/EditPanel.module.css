@@ -65,23 +65,52 @@
 }
 .titleRow {
   display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 12px 16px;
+  padding: 10px 12px;
+  border: 1px solid #e4eaf0;
+  border-left: 3px solid #142b42;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f4f7fa, #fff);
+}
+.titleIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #e4eaf0;
+  border-radius: 8px;
+  background: #fff;
+}
+.titleText {
+  display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 12px 16px 10px;
+  gap: 5px;
+  min-width: 0;
 }
-.kicker {
-  color: #7c8c9d;
-  font-size: 10.5px;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
-}
-.titleRow h3 {
+.titleText h3 {
   overflow: hidden;
   color: #142b42;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.titleMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.titleMeta > span {
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: #e8eef4;
+  color: #4b6074;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 .body {
   display: flex;
@@ -350,3 +379,101 @@
 .derived[data-class="3"] { box-shadow: inset 4px 0 0 #ffff00; }
 .derived[data-class="4"] { box-shadow: inset 4px 0 0 #ffc000; }
 .derived[data-class="5"] { box-shadow: inset 4px 0 0 #ff0000; }
+
+/* Location of a point object; moved by a click on the map. */
+.location {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid #e4eaf0;
+  border-radius: 8px;
+  background: #fff;
+}
+.location legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  color: #1b344c;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.location input[readonly] {
+  background: #f5f7f9;
+  color: #4b6074;
+  text-align: right;
+}
+.location input[data-moved] {
+  border-color: #f2a93b;
+  background: #fff8ec;
+  color: #142b42;
+}
+.placePoint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border: 1px solid #c9d4de;
+  border-radius: 6px;
+  background: #f4f7fa;
+  color: #1b344c;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.placePoint:hover {
+  background: #eaf0f5;
+}
+.placePoint[aria-pressed="true"] {
+  border-color: #f2a93b;
+  background: #fff3df;
+  color: #7a4d06;
+}
+.linkButton {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #4a6f92;
+  font: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Year block (same frame as the location). */
+.yearRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.yearRow .yearSelect {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  line-height: 28px;
+}
+.yearRow .newYear {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.yearRow .newYear input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 30px;
+}
+.yearRow .newYear button {
+  padding: 0 12px !important;
+}
+.placePoint:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

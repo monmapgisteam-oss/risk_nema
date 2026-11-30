@@ -171,3 +171,56 @@
   font-size: 13px;
   font-weight: 650;
 }
+
+/* Legend hide / show. */
+.legend {
+  position: relative;
+}
+.legendHide {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #7c8c9d;
+  cursor: pointer;
+}
+.legendHide:hover {
+  background: #eef2f5;
+  color: #33495e;
+}
+.legendShow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid #dce3e9;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 3px 14px #142b4210;
+  color: #33495e;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+.legendShow:hover {
+  background: #fff;
+}
+/* Keep the first line clear of the hide button. */
+.legendHide + * {
+  padding-right: 18px;
+}
+
+/* Waiting for a click that places the edited point. */
+.map[data-picking],
+.map[data-picking] * {
+  cursor: crosshair !important;
+}
