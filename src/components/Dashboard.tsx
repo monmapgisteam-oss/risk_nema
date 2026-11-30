@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   overlayAssessed,
-  overlayLabel,
   overlayWhere,
   SERVER_URL,
   BASE_YEAR,
@@ -222,6 +221,8 @@ export default function Dashboard() {
     : [];
   const editLayer =
     editLayers.find((o) => o.id === editLayerId) ?? editLayers[0] ?? null;
+  // Edit mode works on one object layer at a time: only it is loaded.
+  const shownOverlays = editing ? (editLayer ? [editLayer.id] : NO_OVERLAYS) : overlays;
   const editTarget =
     editLayer && editTargetState.layer === editLayer.id
       ? editTargetState.target
@@ -233,7 +234,7 @@ export default function Dashboard() {
   const objectDist = useObjectDistribution({
     mode: filters.mode,
     hazard: filters.hazard,
-    overlays: hazardView || objectsLocked ? NO_OVERLAYS : overlays,
+    overlays: hazardView || objectsLocked ? NO_OVERLAYS : shownOverlays,
     codes: matchedCodes,
     areaFocus,
     version: editVersion,
@@ -500,62 +501,6 @@ export default function Dashboard() {
     return [area || "Монгол Улс", ...extra].join(" · ");
   }, [areaName, filters]);
 
-  // Map caption: what the map is colouring right now.
-  const classNames = (list: number[]) =>
-    [...list]
-      .sort((a, b) => a - b)
-      .map((c) => CLASS_LABELS[c])
-      .join(", ");
-  const hazardName =
-    filters.hazard === "all" ? "Бүх аюулт үзэгдэл" : hazardLabel(filters.hazard);
-  let mapCaption: { title: string; detail: string };
-  if (hazardView) {
-    const aimagName = hazardAimag
-      ? aimags.find(([code]) => code === hazardAimag)?.[1]
-      : null;
-    mapCaption = {
-      title: hazardZone ? `${hazardName} · аюулын бүсчлэл` : "Аюулын бүсчлэл",
-      detail: [
-        hazardZone && variants.length > 1 ? hazardZone.label : "",
-        aimagName ? `${aimagName} аймаг` : "Монгол Улс",
-        classNames(zoneClasses),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    };
-  } else {
-    // Polygons, and points/lines once an area is chosen, are drawn by each
-    // object's own class; otherwise points/lines by the soum element class.
-    const basis = (o: (typeof OVERLAYS)["v"][number]) =>
-      areaFocus || o.geometry === "polygon"
-        ? "объект бүрийн үнэлгээгээр"
-        : "сумын элементийн ангиллаар";
-    const shown = OVERLAYS[filters.mode].filter((o) => overlays.includes(o.id));
-    const layerNames = shown.map(overlayLabel);
-    const bases = new Set(shown.map(basis));
-    const layerText =
-      bases.size === 1
-        ? `${layerNames.join(", ")} · ${[...bases][0]}`
-        : shown.map((o) => `${overlayLabel(o)} (${basis(o)})`).join(", ");
-    const objectClassNames = objectClasses
-      .map((b) => (b === "nd" ? "Өгөгдөлгүй" : CLASS_LABELS[Number(b)]))
-      .join(", ");
-    mapCaption = {
-      title: `${hazardName} · ${MODES.find((m) => m.id === filters.mode)?.label}`,
-      detail: [
-        layerNames.length
-          ? layerText
-          : `Сумын үнэлгээ${filters.element ? `: ${ELEMENTS[filters.element]}` : ""}`,
-        areaName || "Монгол Улс",
-        classNames(filters.classes),
-        layerNames.length ? objectClassNames : "",
-        layerNames.length ? `${year} он` : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    };
-  }
-
   const activeCount = [
     filters.hazard !== "all",
     !!filters.element,
@@ -763,7 +708,8 @@ export default function Dashboard() {
         <FilterPanel
           filters={filters}
           update={update}
-          overlays={objectsLocked ? NO_OVERLAYS : overlays}
+          overlays={objectsLocked ? NO_OVERLAYS : shownOverlays}
+          singleOverlay={editing}
           setOverlays={setOverlays}
           combos={combos}
           objectsLocked={objectsLocked}
@@ -798,7 +744,7 @@ export default function Dashboard() {
               matchedIds={matchedIds}
               matchedCodes={matchedCodes}
               // Object layers belong to the V/E views, not the hazard view.
-              overlays={hazardView || objectsLocked ? [] : overlays}
+              overlays={hazardView || objectsLocked ? [] : shownOverlays}
               selectedFid={selectedFid}
               selectedCode={selected ? Number(selected.code) : null}
               onSelect={(fid) => {
@@ -827,7 +773,6 @@ export default function Dashboard() {
               }
               areaFocus={areaFocus}
               objectFilter={objectFilter}
-              caption={mapCaption}
               outlineAimag={hazardView ? hazardAimag : null}
               zoneClasses={zoneClasses}
               editing={editing}
@@ -866,7 +811,7 @@ export default function Dashboard() {
             year={year}
             years={years}
             onYear={setYear}
-            layers={editLayers}
+            layers={editLayer ? [editLayer] : []}
             layer={editLayer}
             onLayer={(id) => {
               setEditLayerId(id);

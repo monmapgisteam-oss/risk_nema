@@ -34,6 +34,7 @@ import {
   sectionLabel,
   sectionOrder,
 } from "@/lib/classFields";
+import { isFormHidden } from "@/lib/fieldLabels";
 import Icon from "./Icon";
 import styles from "./EditPanel.module.css";
 
@@ -171,7 +172,11 @@ function FeatureForm({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [copyYear, setCopyYear] = useState<number | null>(null);
+  // Year picked in the form that has no row yet: the form holds a new row
+  // for it (starting from this row's values) until it is saved.
+  const [draftYear, setDraftYear] = useState<number | null>(null);
+  const [addedYears, setAddedYears] = useState<number[]>([]);
+  const [newYear, setNewYear] = useState<string | null>(null);
 
   useEffect(() => {
     const token = currentToken();
@@ -218,68 +223,91 @@ function FeatureForm({
       .sort((a, b) => sectionOrder(a.id) - sectionOrder(b.id));
   }, [shown]);
 
-  // Class fields filled from their score (wf_soum -> wf_soumcl).
-  const [autoFilled, setAutoFilled] = useState<Set<string>>(new Set());
+  // Class fields follow their score (wf_soum -> wf_soumcl).
   const change = (f: EditField, text: string) => {
     const next: Values = { [f.name]: text };
     const target = scoreClassField(f.name);
     const classField = target ? byName.get(target) : undefined;
-    let auto: string | null = null;
-    if (classField && text.trim()) {
-      const c = classFromScore(Number(text.replace(",", ".")));
-      const v = c == null ? undefined : classValue(classField, initial[classField.name] ?? "", c);
-      if (v != null) {
-        next[classField.name] = v;
-        auto = classField.name;
-      }
+    if (classField) {
+      // The class always follows the score (empty score -> empty class).
+      const c = text.trim() ? classFromScore(Number(text.replace(",", "."))) : null;
+      next[classField.name] =
+        c == null ? "" : (classValue(classField, initial[classField.name] ?? "", c) ?? "");
     }
     setValues((cur) => ({ ...cur, ...next }));
-    setAutoFilled((cur) => {
-      const s = new Set(cur);
-      s.delete(f.name);
-      if (auto) s.add(auto);
-      return s;
-    });
   };
 
   const hasYearField = byName.has(YEAR_FIELD);
   const rowYear = Number(initial[YEAR_FIELD]) || BASE_YEAR;
-  // Years to copy to: those in the data plus the one before the oldest.
-  const copyYears = [...new Set([...years, Math.min(...years) - 1])]
-    .filter((y) => y !== rowYear)
-    .sort((a, b) => b - a);
-  const copyTarget =
-    copyYear != null && copyYears.includes(copyYear) ? copyYear : copyYears[0];
+  // Year tabs: years in the data, plus years added here ("+ Он нэмэх").
+  const yearTabs = [...new Set([...years, rowYear, ...addedYears])].sort(
+    (a, b) => b - a,
+  );
+  const shownYear = draftYear ?? rowYear;
 
-  /** Copy this object as a row of `y` (or open it if it already exists). */
-  const copyTo = async (y: number) => {
+  /** "+ Он нэмэх": a new year tab, chosen at once (its form starts empty). */
+  const addYear = () => {
+    const y = Number(newYear);
+    if (!Number.isInteger(y) || y < 1900 || y > 2200) return;
+    setNewYear(null);
+    if (!yearTabs.includes(y)) setAddedYears((cur) => [...cur, y]);
+    void pickYear(y);
+  };
+
+  /** The same object's key, to find its rows of other years. */
+  const keyField = ["facilityid", "soum_code", "soumid", "rd_sec_id", "site_id"].find(
+    (k) => byName.has(k) && initial[k],
+  );
+
+  /** Show year `y`: open its row, or start a new one from this row. */
+  const pickYear = async (y: number) => {
+    if (y === shownYear) return;
+    if (y === rowYear) {
+      setDraftYear(null);
+      setValues(initial);
+      return;
+    }
     const token = currentToken();
     if (!token || !schema) return;
     setError(null);
+    setSaved(false);
     setCopying(true);
     try {
-      // The same object in another year: same facility id (when there is one).
-      const key = byName.has("facilityid") && initial.facilityid ? "facilityid" : null;
-      if (key) {
-        const value = Number(initial[key]) || `'${initial[key].replace(/'/g, "''")}'`;
-        // The current year also counts rows without a year.
-        const ids = await findIds(url, token, andWhere(`${key} = ${value}`, yearWhere(y, true)));
+      if (keyField) {
+        const raw = initial[keyField];
+        const value = Number.isFinite(Number(raw)) ? Number(raw) : `'${raw.replace(/'/g, "''")}'`;
+        const ids = await findIds(
+          url,
+          token,
+          andWhere(`${keyField} = ${value}`, yearWhere(y, true)),
+        );
         if (ids.length) {
           onYear(y);
           onTarget({ oid: ids[0] });
           return;
         }
       }
-      const oid = await copyFeature(url, token, schema, target.oid, { [YEAR_FIELD]: y });
-      onSaved();
-      onYear(y);
-      if (oid != null) onTarget({ oid });
+      // A year without a row starts empty: the assessment fields are blank,
+      // the object's general information (name, type …) stays.
+      setValues(
+        Object.fromEntries(
+          Object.entries(initial).map(([k, v]) => {
+            const f = byName.get(k);
+            return [k, f && fieldSection(k) !== "" && !isFormHidden(k) ? "" : v];
+          }),
+        ),
+      );
+      setDraftYear(y);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Мөр нэмж чадсангүй.");
+      setError(e instanceof Error ? e.message : "Оны мэдээллийг уншиж чадсангүй.");
     } finally {
       setCopying(false);
     }
   };
+
+  /** Class fields computed from a score in the form (wf_soumcl <- wf_soum). */
+  const isDerived = (name: string) =>
+    /_soumcl$/.test(name) && byName.has(name.replace(/cl$/, ""));
 
   const title = values[layer.nameField] || `#${target.oid}`;
 
@@ -299,6 +327,18 @@ function FeatureForm({
         if (f && text !== initial[name]) attributes[name] = fromText(f, text ?? "");
       }
       setBusy(true);
+      if (draftYear != null) {
+        // New row of draftYear: this object's data with the form's values.
+        delete attributes[schema.oid];
+        const oid = await copyFeature(url, token, schema, target.oid, {
+          ...attributes,
+          [YEAR_FIELD]: draftYear,
+        });
+        onSaved();
+        onYear(draftYear);
+        if (oid != null) onTarget({ oid });
+        return;
+      }
       await updateFeature(url, token, { attributes });
       setInitial(values);
       setSaved(true);
@@ -321,7 +361,8 @@ function FeatureForm({
     );
   if (!schema) return <p className={styles.empty}>Ачаалж байна…</p>;
 
-  const dirty = Object.keys(values).some((k) => values[k] !== initial[k]);
+  const dirty =
+    draftYear != null || Object.keys(values).some((k) => values[k] !== initial[k]);
 
   return (
     <form
@@ -341,37 +382,62 @@ function FeatureForm({
       <div className={styles.body}>
 
 
-        {/* The row's year; other years are copies of the object. */}
-        <div className={styles.years}>
-          <span>Он</span>
-          <b>{rowYear}</b>
-          {hasYearField ? (
-            <span className={styles.copy}>
-              <select
-                value={copyTarget}
-                onChange={(e) => setCopyYear(Number(e.target.value))}
-                aria-label="Аль оны мөр нэмэх"
-              >
-                {copyYears.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+        {/* Year tabs: each year is its own row of the object. */}
+        {hasYearField ? (
+          <div className={styles.years} role="group" aria-label="Он">
+            <span>Он</span>
+            <select
+              className={styles.yearSelect}
+              value={shownYear}
+              disabled={copying || busy}
+              onChange={(e) => void pickYear(Number(e.target.value))}
+            >
+              {yearTabs.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+            {newYear == null ? (
               <button
                 type="button"
-                disabled={copying || busy}
-                onClick={() => void copyTo(copyTarget)}
-                title={`Энэ объектын ${copyTarget} оны мөрийг үүсгэж (эсвэл нээж), утгыг нь засна`}
+                className={styles.addYear}
+                onClick={() => setNewYear("")}
               >
                 <Icon name="plus" size={13} />
-                оны мөр нэмэх
+                Он нэмэх
               </button>
-            </span>
-          ) : (
-            <small>Давхаргад «on» (он) талбар нэмэгдээгүй байна.</small>
-          )}
-        </div>
+            ) : (
+              <span className={styles.newYear}>
+                <input
+                  autoFocus
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="Он"
+                  value={newYear}
+                  onChange={(e) => setNewYear(e.target.value.replace(/\D/g, ""))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setNewYear(null);
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addYear();
+                    }
+                  }}
+                />
+                <button type="button" onClick={addYear} disabled={newYear.length !== 4}>
+                  Нэмэх
+                </button>
+              </span>
+            )}
+          </div>
+        ) : (
+          <p className={styles.note}>Давхаргад «on_» (он) талбар нэмэгдээгүй байна.</p>
+        )}
+        {draftYear != null && (
+          <p className={styles.note}>
+            {draftYear} оны мэдээлэл хараахан алга.
+          </p>
+        )}
 
         {sections.map(({ id, fields }) => (
           <details
@@ -390,7 +456,7 @@ function FeatureForm({
                   field={f}
                   value={values[f.name] ?? ""}
                   initial={initial[f.name] ?? ""}
-                  auto={autoFilled.has(f.name)}
+                  derived={isDerived(f.name)}
                   onChange={(text) => change(f, text)}
                 />
               ))}
@@ -428,17 +494,27 @@ function FieldInput({
   field: f,
   value,
   initial,
-  auto,
+  derived,
   onChange,
 }: {
   field: EditField;
   value: string;
   initial: string;
-  auto: boolean;
+  /** Computed from a score: shown, not edited. */
+  derived: boolean;
   onChange: (text: string) => void;
 }) {
   let control: React.ReactNode;
-  if (isClassField(f)) {
+  if (derived) {
+    const c = classOf(value);
+    const label =
+      c == null ? "—" : (classOptions(f, initial || value).find((o) => classOf(o.value) === c)?.label ?? value);
+    control = (
+      <output className={styles.derived} data-class={c ?? undefined}>
+        {label}
+      </output>
+    );
+  } else if (isClassField(f)) {
     const options = classOptions(f, initial);
     // Keep an odd stored value selectable rather than losing it.
     const known = !value || options.some((o) => o.value === value);
@@ -480,7 +556,6 @@ function FieldInput({
       <span>
         {f.alias}
         {!f.nullable && <b aria-hidden="true"> *</b>}
-        {auto && <em> · онооноос</em>}
       </span>
       {control}
     </label>

@@ -1,5 +1,6 @@
 /* Attribute table under the map (edit mode). */
 .table {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 260px;
@@ -105,4 +106,30 @@
   .table {
     display: none;
   }
+}
+
+/* Drag the top edge to change the table height. */
+.resizer {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.resizer::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 4px;
+  background: #c9d4de;
+}
+.resizer:hover::after {
+  background: #8fa3b6;
 }

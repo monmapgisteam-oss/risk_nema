@@ -149,6 +149,7 @@ const LABELS: Record<string, string> = {
   n: "Тоо",
   // Other
   on: "Он",
+  on_: "Он",
   rplc_cost: "Орлуулах өртөг",
   note: "Тайлбар",
   number_of_: "Тоо",
@@ -234,6 +235,7 @@ export function isFormHidden(name: string) {
   return (
     // The year of a row is set by the app (year switch, "Мөр нэмэх").
     name === "on" ||
+    name === "on_" ||
     KEY_FIELD.test(name) ||
     PLACE_FIELD.test(name) ||
     GEOMETRY_FIELD.test(name) ||

@@ -54,6 +54,8 @@ type Props = {
   combos: Record<string, string[]>;
   /** Object layers need a sign-in (services shared with the organization). */
   objectsLocked: boolean;
+  /** Edit mode: one object layer at a time. */
+  singleOverlay?: boolean;
   hazardView: boolean;
   setHazardView: (on: boolean) => void;
   /** Chosen zoning variant per hazard, and its setter. */
@@ -93,6 +95,7 @@ export default function FilterPanel({
   setOverlays,
   combos,
   objectsLocked,
+  singleOverlay = false,
   hazardView,
   setHazardView,
   variantOf,
@@ -103,6 +106,64 @@ export default function FilterPanel({
   setAimagOutlines,
 }: Props) {
   const other = MODES.find((m) => m.id !== filters.mode)!;
+
+  // "Өгөгдөл засах": the panel lists the layers of the two source services.
+  if (singleOverlay)
+    return (
+      <aside
+        className={`${styles.panel} ${styles.filterPanel}`}
+        aria-label="Засах давхарга"
+      >
+        <div className={styles.filterBody}>
+          {MODES.map((m) => (
+            <div key={m.id} className={styles.group}>
+              <span className={styles.sectionLabel}>
+                <span className={styles.caps}>{m.label}</span>
+                <span>{panelOverlays(m.id).length} давхарга</span>
+              </span>
+              {OVERLAY_GROUPS.map(({ geometry, label }) => {
+                const items = panelOverlays(m.id).filter(
+                  (o) => o.geometry === geometry,
+                );
+                if (!items.length) return null;
+                return (
+                  <div key={geometry} className={styles.overlayGroup}>
+                    <span className={styles.overlayGroupLabel}>
+                      {label}
+                      <span>{items.length}</span>
+                    </span>
+                    <div className={styles.overlayGrid} role="group" aria-label={`${m.label} · ${label}`}>
+                      {items.map((o) => {
+                        const on = filters.mode === m.id && overlays.includes(o.id);
+                        return (
+                          <button
+                            key={o.id}
+                            type="button"
+                            className={styles.hazardChip}
+                            aria-pressed={on}
+                            disabled={objectsLocked}
+                            onClick={() => {
+                              if (filters.mode !== m.id) update({ mode: m.id });
+                              // Every layer can be edited, whatever the hazard.
+                              setOverlays(on ? [] : [o.id]);
+                            }}
+                          >
+                            <Icon name={OVERLAY_ICONS[o.el] ?? "layers"} size={16} />
+                            <span className={styles.optionLabel}>{overlayLabel(o)}</span>
+                            {on && <span className={styles.selectedDot} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </aside>
+    );
+
   return (
     <aside
       className={`${styles.panel} ${styles.filterPanel}`}
@@ -319,7 +380,11 @@ export default function FilterPanel({
                           aria-pressed={overlays.includes(o.id)}
                           onClick={() =>
                             setOverlays(
-                              geometry === "polygon"
+                              singleOverlay
+                                ? overlays.includes(o.id)
+                                  ? []
+                                  : [o.id]
+                                : geometry === "polygon"
                                 ? // Only one polygon layer at a time (they all
                                   // cover the same soums); points/lines stack.
                                   overlays.includes(o.id)

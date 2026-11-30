@@ -35,6 +35,8 @@ type Props = {
 };
 
 const LIMIT = 500;
+const MIN_H = 120;
+const HEIGHT_KEY = "risknema.tableHeight";
 
 type Result = {
   key: string;
@@ -67,6 +69,37 @@ export default function AttributeTable({
   const key = `${url}|${where}|${version}|${year}`;
   const [result, setResult] = useState<Result | null>(null);
   const [query, setQuery] = useState("");
+  // Height set by dragging the top edge (remembered in this browser).
+  const [height, setHeight] = useState(() => {
+    try {
+      const h = Number(window.localStorage.getItem(HEIGHT_KEY));
+      return h >= MIN_H ? h : 260;
+    } catch {
+      return 260;
+    }
+  });
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = height;
+    const max = Math.max(MIN_H, window.innerHeight * 0.75);
+    let last = startH;
+    const move = (ev: PointerEvent) => {
+      last = Math.round(Math.min(max, Math.max(MIN_H, startH + startY - ev.clientY)));
+      setHeight(last);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      try {
+        window.localStorage.setItem(HEIGHT_KEY, String(last));
+      } catch {
+        // Not remembered; the table still has its height for this page.
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
 
   useEffect(() => {
     const token = currentToken();
@@ -115,7 +148,20 @@ export default function AttributeTable({
   const columns = schema?.all ?? [];
 
   return (
-    <section className={styles.table} aria-label="Бүртгэлийн хүснэгт">
+    <section
+      className={styles.table}
+      aria-label="Бүртгэлийн хүснэгт"
+      style={{ height }}
+    >
+      <div
+        className={styles.resizer}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Хүснэгтийн өндөр"
+        title="Чирж өндрийг өөрчилнө"
+        onPointerDown={startResize}
+        onDoubleClick={() => setHeight(260)}
+      />
       <header className={styles.head}>
         <span className={styles.title}>
           Бүртгэлийн хүснэгт

@@ -9,25 +9,23 @@ export const BORDER_URLS = {
   aimag: `${ZTHT}/11`,
 } as const;
 /**
- * Object layers. Everyone reads the public, read-only views; edits go to
- * the source services, shared with the organization only (signed-in token).
- * The views show the source rows directly, so edits appear at once.
+ * Object layers: read and edited in the source services (no views for now;
+ * the target server cannot create them). When the services are shared with
+ * the organization only, they need a signed-in token, also for reading.
  */
 export const OVERLAY_SERVICE = {
-  v: `${BASE}/Vul_risk_view/FeatureServer`,
-  e: `${BASE}/exp_risk_view/FeatureServer`,
-} as const;
-export const OVERLAY_EDIT_SERVICE = {
   v: `${BASE}/Vul_risk/FeatureServer`,
   e: `${BASE}/exp_risk/FeatureServer`,
 } as const;
+export const OVERLAY_EDIT_SERVICE = OVERLAY_SERVICE;
 
 /**
- * Years of the object data. Every object layer gets a Short Integer field
- * "on" (year); rows without a year are the current one (BASE_YEAR). Other
+ * Years of the object data. Every object layer has an Integer field
+ * "on_" (year, alias "Он"); rows without a year are the current one (BASE_YEAR). Other
  * years are copies of the objects ("Мөр нэмэх") with their own values.
  */
-export const YEAR_FIELD = "on";
+// "on" is an SQL keyword, so ArcGIS names the field "on_".
+export const YEAR_FIELD = "on_";
 export const BASE_YEAR = 2026;
 
 /** Rows of `year` ("" when the layer has no year field and year is current). */
