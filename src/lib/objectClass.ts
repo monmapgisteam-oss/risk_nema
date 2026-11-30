@@ -1,4 +1,8 @@
+import { tokenParam } from "./auth";
 import {
+  andWhere,
+  YEAR_FIELD,
+  yearWhere,
   OVERLAY_SERVICE,
   overlayWhere,
   type Mode,
@@ -101,16 +105,21 @@ export type ObjectDistribution = {
 type LayerInfo = { fields: string[]; oid: string };
 const infoCache = new Map<string, Promise<LayerInfo>>();
 const layerInfo = (url: string) => {
-  let p = infoCache.get(url);
+  const auth = tokenParam();
+  const key = `${url}|${auth ? "signed" : "public"}`;
+  let p = infoCache.get(key);
   if (!p) {
-    p = fetch(`${url}?f=json`)
+    p = fetch(`${url}?f=json${auth}`)
       .then((r) => r.json())
-      .then((d) => ({
-        fields: (d.fields ?? []).map((f: { name: string }) => f.name),
-        oid: d.objectIdField ?? "fid",
-      }));
-    p.catch(() => infoCache.delete(url));
-    infoCache.set(url, p);
+      .then((d) => {
+        if (d.error) throw new Error(d.error.message ?? "layer");
+        return {
+          fields: (d.fields ?? []).map((f: { name: string }) => f.name),
+          oid: d.objectIdField ?? "fid",
+        };
+      });
+    p.catch(() => infoCache.delete(key));
+    infoCache.set(key, p);
   }
   return p;
 };
@@ -125,12 +134,17 @@ export async function loadObjectDistribution(
   hazard: string,
   areaFocus: boolean,
   codes: number[] | null,
+  year: number,
   signal?: AbortSignal,
 ): Promise<ObjectDistribution> {
   const url = `${OVERLAY_SERVICE[mode]}/${o.layerId}`;
   const info = await layerInfo(url);
   const fields = mapClassFields(o, hazard, areaFocus, info.fields);
-  const where = overlayWhere(o, codes) || "1=1";
+  const where =
+    andWhere(
+      overlayWhere(o, codes),
+      yearWhere(year, info.fields.includes(YEAR_FIELD)),
+    ) || "1=1";
   const counts = [0, 0, 0, 0, 0, 0];
   const ids: Partial<Record<ObjectBucket, number[]>> = {};
   let noData = 0;
@@ -146,7 +160,7 @@ export async function loadObjectDistribution(
       orderByFields: info.oid,
       f: "json",
     });
-    const d = await (await fetch(`${url}/query?${q}`, { signal })).json();
+    const d = await (await fetch(`${url}/query?${q}${tokenParam()}`, { signal })).json();
     if (d.error) throw new Error(d.error.message);
     for (const f of d.features ?? []) {
       total++;

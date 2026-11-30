@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { OVERLAYS, type Mode } from "@/lib/riskConfig";
+import { useAuth } from "@/lib/auth";
 import {
   loadObjectDistribution,
   type ObjectDistribution,
@@ -16,6 +17,10 @@ type Args = {
   codes: number[] | null;
   /** Aimag or soums chosen: the map colours objects by their own class. */
   areaFocus: boolean;
+  /** Bumped after an edit, to count again. */
+  version?: number;
+  /** Year of the rows counted. */
+  year: number;
 };
 
 type Result = {
@@ -34,17 +39,23 @@ export function useObjectDistribution({
   overlays,
   codes,
   areaFocus,
+  version = 0,
+  year,
 }: Args) {
   const layers = useMemo(
     () => OVERLAYS[mode].filter((o) => overlays.includes(o.id)),
     [mode, overlays],
   );
+  const { session } = useAuth();
   const key = JSON.stringify([
+    !!session,
     mode,
     hazard,
     areaFocus,
     codes,
     layers.map((o) => o.id),
+    version,
+    year,
   ]);
   const [result, setResult] = useState<Result | null>(null);
 
@@ -53,7 +64,7 @@ export function useObjectDistribution({
     const ctrl = new AbortController();
     Promise.all(
       layers.map((o) =>
-        loadObjectDistribution(o, mode, hazard, areaFocus, codes, ctrl.signal),
+        loadObjectDistribution(o, mode, hazard, areaFocus, codes, year, ctrl.signal),
       ),
     )
       .then((list) =>
@@ -67,7 +78,7 @@ export function useObjectDistribution({
         if (!ctrl.signal.aborted) setResult({ key, data: {}, error: true });
       });
     return () => ctrl.abort();
-  }, [key, layers, mode, hazard, areaFocus, codes]);
+  }, [key, layers, mode, hazard, areaFocus, codes, year]);
 
   const ready = result?.key === key ? result : null;
   return {

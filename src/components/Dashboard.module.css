@@ -393,7 +393,10 @@
 }
 .mapWrap {
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  /* Map, then the attribute table in edit mode. */
+  grid-template-rows: minmax(0, 1fr) auto;
+  /* The wide table scrolls inside; it must not widen the map. */
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   min-height: 0;
   min-width: 0;
@@ -1348,4 +1351,22 @@
 .hazardList .hazardChip[data-expanded="true"] {
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
+}
+
+/* Object layers need a sign-in. */
+.lockNote {
+  margin: 2px 0 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #fbf3e2;
+  color: #7a5a1c;
+  font-size: 11px;
+}
+
+/* Header year filter (shown once the data has more than one year). */
+.analysisFilters[data-year] {
+  grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
+}
+.toolbarActions:has(.analysisFilters[data-year]) {
+  grid-template-columns: minmax(240px, 300px) minmax(360px, 430px) auto;
 }

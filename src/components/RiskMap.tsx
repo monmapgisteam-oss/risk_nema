@@ -19,6 +19,7 @@ import SimpleRenderer from "@arcgis/core/renderers/SimpleRenderer";
 import SimpleFillSymbol from "@arcgis/core/symbols/SimpleFillSymbol";
 import HighlightOptions from "@arcgis/core/views/support/HighlightOptions";
 import Graphic from "@arcgis/core/Graphic";
+import Point from "@arcgis/core/geometry/Point";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
 import GroupLayer from "@arcgis/core/layers/GroupLayer";
 import TileLayer from "@arcgis/core/layers/TileLayer";
@@ -47,6 +48,10 @@ import {
   BORDER_URLS,
   overlayLabel,
   overlayWhere,
+  andWhere,
+  yearWhere,
+  YEAR_FIELD,
+  BASE_YEAR,
   type Mode,
   type Overlay,
   type Picked,
@@ -98,6 +103,14 @@ type Props = {
   objectFilter?: Record<string, { oid: string; ids: number[] }> | null;
   /** What the map shows, drawn in its top-right corner. */
   caption?: { title: string; detail: string };
+  /** Edit mode: every object layer (polygons too) can be picked. */
+  editing?: boolean;
+  /** Year of the object rows drawn ("on" field). */
+  year?: number;
+  /** Bumped after an edit: object layers are re-read from the server. */
+  refreshKey?: number;
+  /** Zoom to one object of a layer on the map (key forces a new zoom). */
+  zoomObject?: { id: string; oid: number; key: number } | null;
 };
 
 /** "#rrggbb" → [r, g, b, alpha]. */
@@ -218,6 +231,10 @@ export default function RiskMap({
   zoneClasses = NO_CLASSES,
   objectFilter = null,
   caption,
+  editing = false,
+  year = BASE_YEAR,
+  refreshKey = 0,
+  zoomObject = null,
 }: Props) {
   const mapRef = useRef<HTMLArcgisMapElement | null>(null);
   const homeRef = useRef<HTMLArcgisHomeElement | null>(null);
@@ -249,9 +266,11 @@ export default function RiskMap({
   }, [layerView]);
   const onSelectRef = useRef(onSelect);
   const onPickRef = useRef(onPick);
+  const editingRef = useRef(editing);
   useEffect(() => {
     onSelectRef.current = onSelect;
     onPickRef.current = onPick;
+    editingRef.current = editing;
   });
 
   const soumLayer = useMemo(
@@ -425,6 +444,7 @@ export default function RiskMap({
       })
       .catch(() => {});
     const click = view.on("click", async (event) => {
+      const editing = editingRef.current;
       const entries = [...overlayLayers.current.values()];
       const hit = await view.hitTest(event, {
         include: [soumLayer, ...entries.map((e) => e.layer)],
@@ -436,7 +456,8 @@ export default function RiskMap({
       for (const r of hit.results) {
         if (r.type !== "graphic") continue;
         const entry = entries.find((e) => e.layer === r.graphic.layer);
-        if (entry?.overlay.geometry === "polygon") continue;
+        // Polygons are picked only for editing (otherwise they are soums).
+        if (entry?.overlay.geometry === "polygon" && !editing) continue;
         if (objectsOn && r.graphic.layer === soumLayer) continue;
         if (entry) {
           onPickRef.current({
@@ -834,21 +855,69 @@ export default function RiskMap({
     };
   }, [view, mode, hazard, overlays, areaFocus, soumLayer, borders, nameLayer]);
 
-  // Element features follow the soum filter (server-side definition query)
-  // and, when classes are chosen in the dashboard, the object class filter.
+  // Element features follow the soum filter (server-side definition query),
+  // the chosen year and, when classes are chosen in the dashboard, the
+  // object class filter.
   useEffect(() => {
+    let alive = true;
     for (const { layer, overlay } of overlayLayers.current.values()) {
-      const pick = objectFilter?.[overlay.id];
-      const ids = pick
-        ? pick.ids.length
-          ? `${pick.oid} IN (${pick.ids.join(",")})`
-          : "1=0"
-        : "";
-      layer.definitionExpression = [overlayWhere(overlay, matchedCodes), ids]
-        .filter(Boolean)
-        .join(" AND ");
+      layer
+        .load()
+        .then(() => {
+          if (!alive) return;
+          const pick = objectFilter?.[overlay.id];
+          const ids = pick
+            ? pick.ids.length
+              ? `${pick.oid} IN (${pick.ids.join(",")})`
+              : "1=0"
+            : "";
+          const hasYear = layer.fields.some((f) => f.name === YEAR_FIELD);
+          layer.definitionExpression = andWhere(
+            overlayWhere(overlay, matchedCodes),
+            ids,
+            yearWhere(year, hasYear),
+          );
+        })
+        .catch(() => {});
     }
-  }, [view, matchedCodes, mode, overlays, objectFilter]);
+    return () => {
+      alive = false;
+    };
+  }, [view, matchedCodes, mode, overlays, objectFilter, year]);
+
+  // After an edit, read the object layers again.
+  useEffect(() => {
+    if (!refreshKey) return;
+    for (const { layer } of overlayLayers.current.values()) layer.refresh();
+  }, [refreshKey]);
+
+  // Zoom to one object (attribute table row).
+  useEffect(() => {
+    if (!view || !zoomObject) return;
+    const entry = overlayLayers.current.get(`${mode}:${zoomObject.id}`);
+    if (!entry) return;
+    let alive = true;
+    entry.layer
+      .queryExtent({ objectIds: [zoomObject.oid] })
+      .then((r) => {
+        if (!alive || !r.extent) return;
+        const e = r.extent;
+        if (e.width || e.height) return view.goTo(e.expand(1.6));
+        // A single point has an empty extent: zoom to its corner point.
+        return view.goTo({
+          target: new Point({
+            x: e.xmin,
+            y: e.ymin,
+            spatialReference: e.spatialReference,
+          }),
+          zoom: Math.max(view.zoom, 13),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [view, zoomObject, mode]);
 
   // Section layers have no soum code: clip them to the filtered soums.
   useEffect(() => {

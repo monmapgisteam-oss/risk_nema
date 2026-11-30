@@ -52,6 +52,8 @@ type Props = {
   setOverlays: (els: string[]) => void;
   /** Elements per "mode:hazard" (which hazards assess which layers). */
   combos: Record<string, string[]>;
+  /** Object layers need a sign-in (services shared with the organization). */
+  objectsLocked: boolean;
   hazardView: boolean;
   setHazardView: (on: boolean) => void;
   /** Chosen zoning variant per hazard, and its setter. */
@@ -90,6 +92,7 @@ export default function FilterPanel({
   overlays,
   setOverlays,
   combos,
+  objectsLocked,
   hazardView,
   setHazardView,
   variantOf,
@@ -270,6 +273,11 @@ export default function FilterPanel({
                   : `${panelOverlays(filters.mode).length} төрөл`}
               </span>
             </span>
+            {objectsLocked && (
+              <p className={styles.lockNote}>
+                Объектын давхарга харахын тулд нэвтэрнэ үү.
+              </p>
+            )}
             {OVERLAY_GROUPS.map(({ geometry, label }) => {
               const items = panelOverlays(filters.mode).filter(
                 (o) => o.geometry === geometry,
@@ -298,13 +306,15 @@ export default function FilterPanel({
                           key={o.id}
                           type="button"
                           className={styles.hazardChip}
-                          disabled={!assessed}
+                          disabled={!assessed || objectsLocked}
                           title={
-                            assessed
-                              ? undefined
-                              : `${overlayLabel(o)}: ${
-                                  HAZARDS.find((h) => h.id === filters.hazard)?.label
-                                } аюулаар үнэлэгдээгүй`
+                            objectsLocked
+                              ? "Объектын давхарга харахын тулд нэвтэрнэ үү"
+                              : assessed
+                                ? undefined
+                                : `${overlayLabel(o)}: ${
+                                    HAZARDS.find((h) => h.id === filters.hazard)?.label
+                                  } аюулаар үнэлэгдээгүй`
                           }
                           aria-pressed={overlays.includes(o.id)}
                           onClick={() =>

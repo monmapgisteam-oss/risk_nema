@@ -5,6 +5,10 @@ import { createPortal } from "react-dom";
 import {
   overlayAssessed,
   overlayLabel,
+  overlayWhere,
+  SERVER_URL,
+  BASE_YEAR,
+  panelOverlays,
   CLASS_LABELS,
   DEFAULT_FILTERS,
   HAZARD_VARIANTS,
@@ -34,8 +38,12 @@ import DisabledHint from "./DisabledHint";
 import { useObjectDistribution } from "./useObjectDistribution";
 import type { ObjectBucket } from "@/lib/objectClass";
 import DashboardDrawer from "./DashboardDrawer";
+import EditPanel, { type EditTarget } from "./EditPanel";
+import AttributeTable from "./AttributeTable";
+import { tokenParam, useAuth } from "@/lib/auth";
 import HazardStats from "./HazardStats";
 import { aimagRanking } from "@/lib/stats";
+import { loadYears } from "@/lib/years";
 
 const ROWS_URL = `${SOUM_LAYER_URL}/query?where=1%3D1&outFields=*&returnGeometry=false&f=json`;
 
@@ -77,7 +85,47 @@ export default function Dashboard() {
   const [filterResetKey, setFilterResetKey] = useState(0);
   const [overlays, setOverlayIds] = useState<string[]>([]);
   // "Аюул": show the hazard zoning of the chosen hazard instead of V/E.
-  const [hazardView, setHazardView] = useState(true);
+  const [hazardViewChoice, setHazardView] = useState(true);
+  // Signed-in users can switch on "Өгөгдөл засах" (object layers only).
+  const { editing, session } = useAuth();
+
+  // Signed-in token for the object layers drawn by the map (FeatureLayer).
+  useEffect(() => {
+    let alive = true;
+    import("@arcgis/core/identity/IdentityManager")
+      .then(({ default: im }) => {
+        if (!alive) return;
+        im.destroyCredentials();
+        if (session)
+          im.registerToken({
+            server: SERVER_URL,
+            token: session.token,
+            expires: session.expires,
+            userId: session.username,
+            ssl: true,
+          });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [session]);
+
+  // Object layers shared with the organization only need a sign-in; until
+  // then they stay off (no ArcGIS sign-in pop-up).
+  const [objectsPublic, setObjectsPublic] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`${OVERLAY_SERVICE.e}?f=json`)
+      .then((r) => r.json())
+      .then((d) => alive && setObjectsPublic(!d.error))
+      .catch(() => alive && setObjectsPublic(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const objectsLocked = objectsPublic === false && !session;
+  const hazardView = hazardViewChoice && !editing;
   /** Aimag opened in the hazard panel: zoomed to and outlined on the map. */
   const [hazardAimag, setHazardAimag] = useState<string | null>(null);
   /** Zoning classes picked in the hazard panel (map + aimag list filter). */
@@ -150,14 +198,56 @@ export default function Dashboard() {
   );
   const areaFocus = !!filters.aimag || filters.soums.length > 0;
 
+  // Year of the object rows (map, counts, table, edit form). The years come
+  // from the data ("on" field), so a new year shows up once rows exist.
+  const [yearChoice, setYear] = useState(BASE_YEAR);
+  const [years, setYears] = useState<number[]>([BASE_YEAR]);
+  const year = years.includes(yearChoice) ? yearChoice : BASE_YEAR;
+
+  // Edit mode: the edited layer, the object in the form and the map tool.
+  const [editLayerId, setEditLayerId] = useState("");
+  // The form's object belongs to one layer; switching layers clears it.
+  const [editTargetState, setEditTargetState] = useState<{
+    layer: string;
+    target: EditTarget;
+  }>({ layer: "", target: null });
+  const [editVersion, setEditVersion] = useState(0);
+  const [zoomObject, setZoomObject] = useState<{
+    id: string;
+    oid: number;
+    key: number;
+  } | null>(null);
+  const editLayers = editing
+    ? panelOverlays(filters.mode).filter((o) => overlays.includes(o.id))
+    : [];
+  const editLayer =
+    editLayers.find((o) => o.id === editLayerId) ?? editLayers[0] ?? null;
+  const editTarget =
+    editLayer && editTargetState.layer === editLayer.id
+      ? editTargetState.target
+      : null;
+  const setEditTarget = (target: EditTarget, layer = editLayer?.id ?? "") =>
+    setEditTargetState({ layer, target });
+
   // Object layers on the map: class counts and the class filter of the card.
   const objectDist = useObjectDistribution({
     mode: filters.mode,
     hazard: filters.hazard,
-    overlays: hazardView ? NO_OVERLAYS : overlays,
+    overlays: hazardView || objectsLocked ? NO_OVERLAYS : overlays,
     codes: matchedCodes,
     areaFocus,
+    version: editVersion,
+    year,
   });
+  useEffect(() => {
+    let alive = true;
+    loadYears(filters.mode)
+      .then((list) => alive && setYears(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [filters.mode, editVersion, session]);
   const [objectClasses, setObjectClasses] = useState<ObjectBucket[]>([]);
   const objectFilter = useMemo(() => {
     if (!objectClasses.length || !objectDist.data) return null;
@@ -223,7 +313,7 @@ export default function Dashboard() {
     const twin = OVERLAYS.v.find((o) => o.id === p.overlay.id);
     if (!twin || twin.geometry === "polygon") return;
     fetch(
-      `${OVERLAY_SERVICE.v}/${twin.layerId}/query?objectIds=${p.fid}&outFields=*&returnGeometry=false&f=json`,
+      `${OVERLAY_SERVICE.v}/${twin.layerId}/query?objectIds=${p.fid}&outFields=*&returnGeometry=false&f=json${tokenParam()}`,
     )
       .then((r) => r.json())
       .then((d) => {
@@ -459,6 +549,7 @@ export default function Dashboard() {
         areaName || "Монгол Улс",
         classNames(filters.classes),
         layerNames.length ? objectClassNames : "",
+        layerNames.length ? `${year} он` : "",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -487,6 +578,9 @@ export default function Dashboard() {
         : filters.hazard === "all"
           ? "Элементээр шүүхийн тулд «Аюулт үзэгдэл»-ээс нэг аюул сонгоно уу. «Бүх аюулт үзэгдэл» үед нэгдсэн дундаж үнэлгээ харагдана."
           : "Сонгосон аюул болон үнэлгээний төрөлд элементийн мэдээлэл байхгүй байна.";
+
+  // The year filter appears once the object data holds more than one year.
+  const showYears = !hazardView && years.length > 1;
 
   const toolbar = (
     <header className={styles.toolbar}>
@@ -549,7 +643,28 @@ export default function Dashboard() {
             showAimag={!filters.aimag}
           />
         </div>
-        <div className={styles.analysisFilters}>
+        <div
+          className={styles.analysisFilters}
+          data-year={showYears || undefined}
+        >
+          {showYears && (
+            <label className={styles.locationField}>
+              <span>
+                <Icon name="calendar" size={14} />
+                Он
+              </span>
+              <select
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+              >
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className={styles.locationField}>
             <span>
               <Icon name="layers" size={14} />
@@ -648,9 +763,10 @@ export default function Dashboard() {
         <FilterPanel
           filters={filters}
           update={update}
-          overlays={overlays}
+          overlays={objectsLocked ? NO_OVERLAYS : overlays}
           setOverlays={setOverlays}
           combos={combos}
+          objectsLocked={objectsLocked}
           hazardView={hazardView}
           variantOf={variantOf}
           setVariant={(hazard, i) =>
@@ -682,7 +798,7 @@ export default function Dashboard() {
               matchedIds={matchedIds}
               matchedCodes={matchedCodes}
               // Object layers belong to the V/E views, not the hazard view.
-              overlays={hazardView ? [] : overlays}
+              overlays={hazardView || objectsLocked ? [] : overlays}
               selectedFid={selectedFid}
               selectedCode={selected ? Number(selected.code) : null}
               onSelect={(fid) => {
@@ -691,7 +807,13 @@ export default function Dashboard() {
                 if (fid != null) setMobilePanel("results");
               }}
               picked={picked}
-              onPick={pick}
+              onPick={(p) => {
+                pick(p);
+                if (editing) {
+                  setEditLayerId(p.overlay.id);
+                  setEditTarget({ oid: p.fid }, p.overlay.id);
+                }
+              }}
               focus={focus}
               onFocusMatched={() => focusOn(matchedIds)}
               hazardZone={hazardZone}
@@ -708,8 +830,27 @@ export default function Dashboard() {
               caption={mapCaption}
               outlineAimag={hazardView ? hazardAimag : null}
               zoneClasses={zoneClasses}
+              editing={editing}
+              year={year}
+              refreshKey={editVersion}
+              zoomObject={editing ? zoomObject : null}
             />
           </div>
+          {editing && editLayer && (
+            <AttributeTable
+              mode={filters.mode}
+              layer={editLayer}
+              where={overlayWhere(editLayer, matchedCodes)}
+              version={editVersion}
+              year={year}
+              selectedOid={editTarget && "oid" in editTarget ? editTarget.oid : null}
+              onRow={(row, oid) => {
+                setEditTarget({ oid });
+                setZoomObject((z) => ({ id: editLayer.id, oid, key: (z?.key ?? 0) + 1 }));
+                pick({ mode: filters.mode, overlay: editLayer, fid: oid, attrs: row.attributes });
+              }}
+            />
+          )}
         </div>
         <PanelResizer
           side="right"
@@ -718,6 +859,27 @@ export default function Dashboard() {
           max={820}
           onResize={(w) => resizePanel("right", w)}
         />
+        {editing ? (
+          <EditPanel
+            mode={filters.mode}
+            hazard={filters.hazard}
+            year={year}
+            years={years}
+            onYear={setYear}
+            layers={editLayers}
+            layer={editLayer}
+            onLayer={(id) => {
+              setEditLayerId(id);
+              clearPicked();
+            }}
+            target={editTarget}
+            onTarget={(t) => {
+              setEditTarget(t);
+              if (!t) clearPicked();
+            }}
+            onSaved={() => setEditVersion((v) => v + 1)}
+          />
+        ) : (
         <ResultPanel
           filters={filters}
           update={update}
@@ -782,6 +944,7 @@ export default function Dashboard() {
             />
           )}
         </ResultPanel>
+        )}
       </div>
       <footer className={styles.footer}>
         <span>

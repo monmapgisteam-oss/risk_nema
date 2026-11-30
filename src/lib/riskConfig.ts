@@ -8,10 +8,43 @@ export const BORDER_URLS = {
   national: `${ZTHT}/5`,
   aimag: `${ZTHT}/11`,
 } as const;
+/**
+ * Object layers. Everyone reads the public, read-only views; edits go to
+ * the source services, shared with the organization only (signed-in token).
+ * The views show the source rows directly, so edits appear at once.
+ */
 export const OVERLAY_SERVICE = {
+  v: `${BASE}/Vul_risk_view/FeatureServer`,
+  e: `${BASE}/exp_risk_view/FeatureServer`,
+} as const;
+export const OVERLAY_EDIT_SERVICE = {
   v: `${BASE}/Vul_risk/FeatureServer`,
   e: `${BASE}/exp_risk/FeatureServer`,
 } as const;
+
+/**
+ * Years of the object data. Every object layer gets a Short Integer field
+ * "on" (year); rows without a year are the current one (BASE_YEAR). Other
+ * years are copies of the objects ("Мөр нэмэх") with their own values.
+ */
+export const YEAR_FIELD = "on";
+export const BASE_YEAR = 2026;
+
+/** Rows of `year` ("" when the layer has no year field and year is current). */
+export function yearWhere(year: number, hasYearField: boolean) {
+  if (!hasYearField) return year === BASE_YEAR ? "" : "1=0";
+  return year === BASE_YEAR
+    ? `(${YEAR_FIELD} = ${year} OR ${YEAR_FIELD} IS NULL)`
+    : `${YEAR_FIELD} = ${year}`;
+}
+
+/** Join SQL conditions with AND (empty parts left out). */
+export const andWhere = (...parts: string[]) =>
+  parts.filter(Boolean).map((p) => (parts.filter(Boolean).length > 1 ? `(${p})` : p)).join(" AND ");
+/** ArcGIS Server of the services (tokens are registered for it). */
+export const SERVER_URL = "https://arcgis.ubhub.mn/arcgis/rest/services";
+/** ArcGIS Enterprise portal (sign-in) of the services above. */
+export const PORTAL_URL = "https://arcgis.ubhub.mn/arcgis";
 
 /** Hazard zoning: per-hazard polygon layers with a 1–5 class field. */
 export const HAZARD_SERVICE = `${BASE}/Hazard/FeatureServer`;
