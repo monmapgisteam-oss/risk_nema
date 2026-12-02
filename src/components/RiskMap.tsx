@@ -64,6 +64,8 @@ import {
   overlayRenderer,
 } from "@/lib/mapSymbols";
 import { mapPickState, setPickedPoint, useMapPick } from "@/lib/mapPick";
+import { popupRows, type PopupRow } from "@/lib/objectPopup";
+import * as reactiveUtils from "@arcgis/core/core/reactiveUtils";
 import styles from "./RiskMap.module.css";
 import Icon from "./Icon";
 
@@ -261,6 +263,15 @@ export default function RiskMap({
     : showNoExp;
   const classLegendTitle = hasOverlays ? "Объектын үнэлгээ" : "Сумын үнэлгээ";
   const tipRef = useRef<HTMLDivElement | null>(null);
+  // Popup with the general information of a clicked object.
+  const [popup, setPopup] = useState<null | {
+    key: string;
+    title: string;
+    subtitle: string;
+    rows: PopupRow[];
+    point: Point;
+  }>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const layerViewRef = useRef<FeatureLayerView | null>(null);
   useEffect(() => {
     layerViewRef.current = layerView;
@@ -310,6 +321,32 @@ export default function RiskMap({
       view.graphics.remove(g);
     };
   }, [view, editing, pick.point]);
+
+  // The popup is shown while its object is the picked one (closing the
+  // detail panel or switching layers closes it too).
+  const popupShown =
+    popup && !editing && picked && popup.key === `${picked.mode}:${picked.overlay.id}:${picked.fid}`
+      ? popup
+      : null;
+  // Keep the popup on its object while the map moves.
+  useEffect(() => {
+    const el = popupRef.current;
+    if (!view || !popupShown || !el) return;
+    const place = () => {
+      const p = view.toScreen(popupShown.point);
+      const out = !p || p.x < 0 || p.y < 0 || p.x > view.width || p.y > view.height;
+      el.style.visibility = out ? "hidden" : "visible";
+      if (p) el.style.transform = `translate(calc(${p.x}px - 50%), calc(${p.y}px - 100% - 14px))`;
+    };
+    place();
+    const h = reactiveUtils.watch(() => [view.extent, view.width, view.height], place);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPopup(null);
+    window.addEventListener("keydown", esc);
+    return () => {
+      h.remove();
+      window.removeEventListener("keydown", esc);
+    };
+  }, [view, popupShown]);
   const nameLayer = useMemo(
     () => new GraphicsLayer({ title: "Аймгийн нэр", visible: false }),
     [],
@@ -490,6 +527,20 @@ export default function RiskMap({
         if (entry?.overlay.geometry === "polygon" && !editing) continue;
         if (objectsOn && r.graphic.layer === soumLayer) continue;
         if (entry) {
+          if (!editing) {
+            const a = r.graphic.attributes as Record<string, unknown>;
+            const title = String(a[entry.overlay.nameField] ?? "").trim() || overlayLabel(entry.overlay);
+            const g = r.graphic.geometry;
+            setPopup({
+              key: `${entry.mode}:${entry.overlay.id}:${a.fid}`,
+              title,
+              subtitle: overlayLabel(entry.overlay),
+              rows: popupRows(entry.layer.fields, a, entry.overlay.nameField).filter(
+                (row) => row.value !== title,
+              ),
+              point: g?.type === "point" ? (g as Point) : event.mapPoint,
+            });
+          }
           onPickRef.current({
             mode: entry.mode,
             overlay: entry.overlay,
@@ -499,10 +550,12 @@ export default function RiskMap({
           return;
         }
         if (r.graphic.layer === soumLayer) {
+          setPopup(null);
           onSelectRef.current(r.graphic.attributes.fid as number);
           return;
         }
       }
+      setPopup(null);
       onSelectRef.current(null);
     });
     // Soum name follows the cursor. A client-side point query works whatever
@@ -1131,6 +1184,29 @@ export default function RiskMap({
         )}
     </arcgis-map>
     <div ref={tipRef} className={styles.hoverTip} hidden />
+    {popupShown && (
+      <div ref={popupRef} className={styles.popup} role="dialog" aria-label={popupShown.title}>
+        <header>
+          <div>
+            <strong>{popupShown.title}</strong>
+            <span>{popupShown.subtitle}</span>
+          </div>
+          <button type="button" aria-label="Хаах" onClick={() => setPopup(null)}>
+            <Icon name="close" size={13} />
+          </button>
+        </header>
+        {popupShown.rows.length > 0 && (
+          <dl>
+            {popupShown.rows.map((r) => (
+              <div key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    )}
     </>
   );
 }

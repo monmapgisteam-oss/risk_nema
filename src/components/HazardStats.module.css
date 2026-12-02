@@ -71,26 +71,11 @@
   background: #f6f9fc;
 }
 
-.overviewLabel {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: #5f768c;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.overviewLabel svg {
-  color: #91a5b7;
-}
-
 .total {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 7px;
   font-variant-numeric: tabular-nums;
 }
 

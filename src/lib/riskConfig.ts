@@ -121,7 +121,7 @@ export const HAZARDS = [
   { id: "dr", label: "Ган" },
   { id: "dz", label: "Зуд" },
   { id: "fl", label: "Үер" },
-  { id: "wf", label: "Түймэр" },
+  { id: "wf", label: "Ой, хээрийн гал түймэр" },
   { id: "zd", label: "Зооноз" },
   { id: "lt", label: "Аянга" },
 ] as const;

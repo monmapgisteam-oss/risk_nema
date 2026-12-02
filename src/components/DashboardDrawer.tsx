@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import {
+  CLASS_COLORS,
   CLASS_LABELS,
   ELEMENTS,
   HAZARDS,
@@ -135,23 +136,16 @@ export default function DashboardDrawer({
         classified++;
       }
     }
-    const topHaz = new Map<string, number>();
-    for (const r of matched) {
-      const h = r[`top_${mode}_haz`];
-      if (typeof h === "string" && h) topHaz.set(h, (topHaz.get(h) ?? 0) + 1);
-    }
-    const lead = [...topHaz].sort((a, b) => b[1] - a[1])[0];
     return {
       counts,
       classified,
       avg: mean(matched, sf),
-      high: matched.filter((r) => r[cf] === 4 || r[cf] === 5).length,
+      veryHigh: matched.filter((r) => r[cf] === 5).length,
       matchedClassified: matched.filter(
         (r) => typeof r[cf] === "number" && (r[cf] as number) <= 5,
       ).length,
-      lead: lead ? { id: lead[0], n: lead[1] } : null,
     };
-  }, [matched, classBase, cf, sf, mode]);
+  }, [matched, classBase, cf, sf]);
 
   // Mean score of every hazard for the current indicator.
   const byHazard = useMemo(
@@ -294,19 +288,20 @@ export default function DashboardDrawer({
             <small>1–5 шатлалаар</small>
           </div>
           <div className={styles.kpi}>
-            <span>Өндөр ба маш өндөр</span>
-            <strong>{stats.high}</strong>
-            <small>{pct(stats.high, stats.matchedClassified)}% сум</small>
+            <span>Маш өндөр</span>
+            <strong>{stats.veryHigh}</strong>
+            <small>{pct(stats.veryHigh, stats.matchedClassified)}% сум</small>
           </div>
-          <div className={styles.kpi}>
-            <span>Гол аюул</span>
-            <strong className={styles.kpiText}>
-              {stats.lead ? hazardLabel(stats.lead.id) : "–"}
-            </strong>
-            <small>
-              {stats.lead ? `${stats.lead.n} суманд тэргүүлсэн` : "Өгөгдөлгүй"}
-            </small>
-          </div>
+        </section>
+
+        {/* The 1–5 scale the scores and classes use. */}
+        <section className={styles.scale} aria-label="Үнэлгээний шатлал">
+          {[1, 2, 3, 4, 5].map((c) => (
+            <div key={c} className={styles.scaleStep}>
+              <span style={{ background: CLASS_COLORS[c] }}>{CLASS_LABELS[c]}</span>
+              <strong>{c}</strong>
+            </div>
+          ))}
         </section>
 
         <details className={`${styles.card} ${styles.dist}`} open>

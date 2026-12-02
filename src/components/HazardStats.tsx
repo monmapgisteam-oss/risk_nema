@@ -226,9 +226,6 @@ export default function HazardStats({
 
       <div className={styles.body}>
         <div className={styles.overview}>
-          <div className={styles.overviewLabel}>
-            <span>Аюулын бүсийн нийт талбай</span>
-          </div>
           <div className={styles.total} aria-live="polite" aria-atomic="true">
             <Icon name="map" size={16} />
             <strong>{status ? "—" : km2(total)}</strong>

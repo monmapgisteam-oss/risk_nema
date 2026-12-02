@@ -100,7 +100,7 @@
 /* KPI tiles */
 .kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .kpi {
@@ -127,15 +127,49 @@
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
-.kpi .kpiText {
-  font-size: 15px;
-  letter-spacing: 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .kpi small {
   color: var(--ink-2);
   font-size: 10.5px;
+}
+
+/* 1–5 scale under the indicators. */
+.scale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.scaleStep {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.scaleStep + .scaleStep {
+  border-left: 1px solid rgba(255, 255, 255, 0.6);
+}
+.scaleStep span {
+  padding: 6px 4px;
+  overflow: hidden;
+  color: #1b2b3a;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scaleStep strong {
+  padding: 5px 4px;
+  border-top: 1px solid var(--line);
+  color: #142b42;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.scaleStep + .scaleStep strong {
+  border-left: 1px solid var(--line);
 }
 
 /* Cards */
@@ -452,9 +486,6 @@
     right: calc(var(--right-w, 262px) + 16px);
     width: min(560px, calc(100% - var(--right-w, 262px) - 40px));
   }
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .twoCol {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -469,9 +500,6 @@
     border-radius: 0;
     border: 0;
     transform: translateY(18px);
-  }
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .twoCol {
     grid-template-columns: minmax(0, 1fr);

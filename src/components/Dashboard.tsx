@@ -497,7 +497,7 @@ export default function Dashboard() {
       !filters.topHaz &&
       !filters.minHigh
     )
-      return "Монгол Улсын нэгдсэн үнэлгээ";
+      return "Монгол Улсын гамшгийн эрсдэлийн үндэсний үнэлгээ";
     return [area || "Монгол Улс", ...extra].join(" · ");
   }, [areaName, filters]);
 

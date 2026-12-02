@@ -170,7 +170,7 @@ const HAZARD_NAMES: Record<string, string> = {
   dr: "Ган",
   dz: "Зуд",
   fl: "Үер",
-  wf: "Түймэр",
+  wf: "Ой, хээрийн гал түймэр",
   zd: "Зооноз",
   lt: "Аянга",
   mh: "Олон аюул",
